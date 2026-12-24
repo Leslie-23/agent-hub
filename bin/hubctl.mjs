@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // hubctl v0 — READ-ONLY visibility into local Claude Code + Codex sessions. No network, no writes, no input injection.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { execFileSync } from 'node:child_process';
-const H = os.homedir(), TAIL_BYTES = 768 * 1024;
+const H = os.homedir(), CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), CODEX_DIR = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), TAIL_BYTES = 768 * 1024;
 const REDACT = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[REDACTED:private-key]'],
   [/\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,})/g, '[REDACTED:token]'],
@@ -23,14 +23,14 @@ const firstLine = file => { const fd = openReg(file); try { const b = Buffer.all
 const walk = (d, out = []) => { try { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); e.isDirectory() ? walk(p, out) : e.isFile() && e.name.endsWith('.jsonl') && out.push(p); } } catch {} return out; };
 
 function claudeSessions() {
-  const dir = path.join(H, '.claude/sessions'), res = [];
+  const dir = path.join(CLAUDE_DIR, 'sessions'), res = [];
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
     if (!f.endsWith('.json')) continue;
     let d; try { d = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { continue; }
     if (!alive(d.pid)) continue;
     if (!/^[0-9a-f-]{36}$/i.test(String(d.sessionId))) continue;
     const enc = (d.cwd || '').replace(/[^A-Za-z0-9]/g, '-');
-    let tr = path.join(H, '.claude/projects', enc, d.sessionId + '.jsonl');
+    let tr = path.join(CLAUDE_DIR, 'projects', enc, d.sessionId + '.jsonl');
     if (!fs.existsSync(tr)) tr = null;
     const [tty] = ps(d.pid);
     res.push({ agent: 'claude', ref: String(d.pid), pid: d.pid, tty, name: d.name, project: path.basename(d.cwd || ''), cwd: d.cwd, status: d.status, kind: d.kind, entry: d.entrypoint, transcript: tr, mtime: tr ? fs.statSync(tr).mtimeMs : 0 });
@@ -40,7 +40,7 @@ function claudeSessions() {
 function codexSessions() {
   let psOut = ''; try { psOut = execFileSync('/bin/ps', ['-axo', 'pid=,tty=,command='], { encoding: 'utf8', timeout: 5000 }); } catch { psOut = ''; } const psBlocked = psOut === '';
   const procs = psOut.split('\n').filter(l => /\/bin\/codex(\s|$)/.test(l) && !/ exec /.test(l) && !/mcp/.test(l)).map(l => l.trim().split(/\s+/).slice(0, 2));
-  const files = walk(path.join(H, '.codex/sessions')).map(f => ({ f, m: fs.statSync(f).mtimeMs })).filter(x => Date.now() - x.m < 3 * 864e5).sort((a, b) => b.m - a.m);
+  const files = walk(path.join(CODEX_DIR, 'sessions')).map(f => ({ f, m: fs.statSync(f).mtimeMs })).filter(x => Date.now() - x.m < 3 * 864e5).sort((a, b) => b.m - a.m);
   const res = files.map(({ f, m }) => { let meta = {}; try { meta = JSON.parse(firstLine(f)).payload || {}; } catch {} return { agent: 'codex', ref: path.basename(f).match(/([0-9a-f]{8})-[0-9a-f-]+\.jsonl$/)?.[1] || path.basename(f), project: path.basename(meta.cwd || ''), cwd: meta.cwd, source: typeof meta.source==="string"?meta.source:(meta.source&&Object.keys(meta.source)[0]), originator: meta.originator, transcript: f, mtime: m }; });
   return { psBlocked, rollouts: res, liveProcs: procs.map(([pid, tty]) => ({ pid, tty })) };
 }
