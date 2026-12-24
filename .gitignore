@@ -1,0 +1,6 @@
+*.sock
+*.lock
+*.db
+*.db-*
+logs/
+.DS_Store
