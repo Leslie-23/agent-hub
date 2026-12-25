@@ -3,8 +3,10 @@
 Read-only visibility into local **Claude Code** and **Codex** sessions on macOS, plus the design notes for a larger multi-agent hub.
 
 ## Status (honest)
-- **Implemented:** `bin/hubctl.mjs` — `sessions` (list live Claude sessions + recent Codex transcripts) and `tail <ref> [n]` (best-effort redacted excerpt). Read-only, no network, no dependencies (Node 18+).
-- **Not implemented:** the hub service, socket, SQLite store, MCP server, Codex→Claude messaging, terminal capture. See `CONTRACT.md` (v0.2 draft, **rejected by review**) and `CONTRACT-review-*.md`.
+- **Implemented:** `bin/hubctl.mjs` (no network, no dependencies, Node 18+):
+  - `sessions`, `tail <ref> [n]` — read-only views of Claude sessions and Codex transcripts (best-effort redacted).
+  - `send <pid|name|codex> <text> [--from X]` and `inbox [codex] [--keep]` — a file-based **drop box** (`~/.agent-hub/inbox/`, 0700/0600). Messages are max 5000 chars, 24h expiry, 20 unread per recipient, credential-looking text refused. Sender identity is self-declared and unverified; messages are untrusted data. The only writes hubctl makes are message files there.
+- **Not implemented:** the hub service, socket, SQLite store, MCP server, push delivery (recipients must run `inbox` to see messages), terminal capture. See `CONTRACT.md` (v0.2 draft, **rejected by review**) and `CONTRACT-review-*.md`.
 - Claude↔Claude messaging is built into Claude Code (`ListAgents`/`SendMessage`); this repo does not replace it.
 
 ## Use
@@ -30,3 +32,7 @@ If a tool changes these, `hubctl` shows less or nothing; it never writes. Not te
 
 ## Agent instructions
 `PROTOCOL.md` holds the collaboration rules. Add a short pointer to your own `~/.claude/CLAUDE.md` / `~/.codex/AGENTS.md`; don't copy private paths.
+
+## Drop box notes
+- Codex's own sandbox blocks writes outside its workspace, so a Codex session can only `send` if `~/.agent-hub/inbox` is added as a writable root (e.g. `--add-dir`, or `writable_roots` in its config). That is your choice to make; this repo does not change it.
+- Same-user trust model: any process running as you can write or read the inbox.
